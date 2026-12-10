@@ -13,4 +13,4 @@ Datei über GitHub Pages (Settings → Pages → Branch `main`) oder lokal im Br
 ## Technik
 - Multiplayer: WebRTC (PeerJS), ein Spieler ist Host und rechnet Treffer, Bots und Regeln. Verlässt er das Match, endet es.
 - HUB-Konto (Firebase `hub-infos`): Statistiken und Bestenlisten, wenn man auf `niemand-nxs.github.io` angemeldet ist.
-- Logo: Kommentar in `index.html` beim `.logo`-Element.
+- Logo ist als Bild in `index.html` eingebettet
