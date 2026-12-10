@@ -66,9 +66,7 @@ tr.me{font-weight:700;background:#fdf0cf}
 #ammo{display:flex;justify-content:center;gap:6px;margin-bottom:8px}
 #ammo i{width:22px;height:22px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff 40%,#c3d9f0);box-shadow:0 3px 6px rgba(0,0,0,.3);transition:transform .15s}
 #ammo i.off{background:rgba(23,50,90,.28);box-shadow:none;transform:scale(.75)}
-#cross{position:absolute;left:50%;top:50%;width:24px;height:24px;margin:-12px;border:2px solid #fff;border-radius:50%;box-shadow:0 0 0 1px rgba(23,50,90,.55);transition:transform .1s}
-#cross::after{content:"";position:absolute;left:8px;top:8px;width:4px;height:4px;border-radius:50%;background:var(--red)}
-#cross.hit{border-color:var(--gold);transform:scale(1.5) rotate(45deg);border-radius:4px}
+#hitmark{position:absolute;left:50%;top:calc(50% - 56px);transform:translateX(-50%);font-family:'Lilita One',Fredoka,sans-serif;font-size:20px;color:#ffe39a;text-shadow:0 2px 0 var(--ink);opacity:0;transition:opacity .2s}
 #charge{position:absolute;left:50%;top:calc(50% + 24px);width:80px;height:9px;margin-left:-40px;background:rgba(23,50,90,.4);border:2px solid #fff;border-radius:6px;overflow:hidden}
 #charge i{display:block;height:100%;background:var(--gold)}
 #dir{position:absolute;left:50%;top:50%;width:150px;height:150px;margin:-75px;opacity:0;transition:opacity .25s}
@@ -103,7 +101,7 @@ tr.me{font-weight:700;background:#fdf0cf}
   <div id="top"><div class="chip" id="timer">3:00</div><div class="chip hidden" id="teams"></div></div>
   <button id="pause" aria-label="Pause">II</button>
   <div id="feed"></div><div id="buffs"></div>
-  <div id="cross"></div><div id="charge" class="hidden"><i></i></div>
+  <div id="hitmark">Treffer!</div><div id="charge" class="hidden"><i></i></div>
   <div id="msg"></div><div id="banner"></div>
   <div id="bottom"><div id="ammo"></div><div id="hp"><div id="hpf"></div><div id="hpn"></div></div></div>
 </div>
@@ -645,7 +643,7 @@ function apply(ev){
       burst(new V(v.pos.x,v.pos.y+1.2,v.pos.z),10,3);
       if(v===me){v.vel.x+=ev.kx*8;v.vel.z+=ev.kz*8;v.hurtT=5;const att=G_.ents.get(ev.a);if(att)dmgFrom={x:att.pos.x,z:att.pos.z,t:1.2};shake=.35;$('hurt').style.opacity=1;setTimeout(()=>$('hurt').style.opacity=0,120);sfx.hurt()}
       else if(v.ai){v.vel.x+=ev.kx*8;v.vel.z+=ev.kz*8;v.ai.alert=ev.a}
-      if(ev.a===me?.id&&v!==me){stats.hits++;sfx.hit();$('cross').classList.add('hit');setTimeout(()=>$('cross').classList.remove('hit'),130)}break}
+      if(ev.a===me?.id&&v!==me){stats.hits++;sfx.hit();$('hitmark').style.opacity=1;setTimeout(()=>$('hitmark').style.opacity=0,350)}break}
     case'die':{const v=G_.ents.get(ev.v),a=ev.a&&G_.ents.get(ev.a);if(!v)break;v.alive=false;v.hp=0;
       const p=new V(...ev.p);p.y+=1;if(v!==me)shatter(v.model);burst(p,45,6,0xffffff,.2);burst(p,5,6,0xe8862e,.12);burst(p,8,5,0x1c2026,.07);burst(p,8,5,SCARVES[v.scarf%6],.13);sfx.poof(v===me?1:near(p));
       if(a&&a!==v){if(G_.role==='client'){a.kills++;if(G_.mode==='team')G_.score[a.team]++}}
@@ -735,7 +733,7 @@ function throwBall(e,yaw,pitch,speed,big){
   const shots=e.buff.double>0&&!big?[-.045,.045]:[0];
   for(const off of shots){
     const y=yaw+off,v=[-Math.sin(y)*Math.cos(pitch)*speed,Math.sin(pitch)*speed,-Math.cos(y)*Math.cos(pitch)*speed];
-    const o=[e.pos.x+Math.cos(yaw)*.22-Math.sin(y)*.5,e.pos.y+1.55,e.pos.z-Math.sin(yaw)*.22-Math.cos(y)*.5];
+    const face=e===G_.me?e.yaw:yaw,o=[e.pos.x+Math.cos(face)*.22-Math.sin(y)*.5,e.pos.y+1.55,e.pos.z-Math.sin(face)*.22-Math.cos(y)*.5];
     spawnBall(e.id,o,v,big);
     const ev={t:'ball',owner:e.id,o,v,big};
     if(G_.role==='host')net.broadcast(ev);else if(G_.role==='client')net.send(ev);
@@ -891,7 +889,7 @@ function endMatch(ev){
 }
 function toMenu(text){
   G_.running=false;net.close();resetMatch('solo',cfg.mode);
-  paused=false;for(const id of['hud','end','touch','pauseBox'])$(id).classList.add('hidden');$('menu').classList.remove('hidden');
+  paused=false;marker.visible=false;for(const id of['hud','end','touch','pauseBox'])$(id).classList.add('hidden');$('menu').classList.remove('hidden');
   document.exitPointerLock?.();page('main');note(text||'');
 }
 
@@ -953,8 +951,8 @@ function release(){
   const me=G_.me;if(!input.fire||!me)return;input.fire=false;
   if(!me.alive||G_.over)return;
   const k=clamp(me.charge/1,0,1),big=me.buff.giant>0||(me.charge>=2&&me.ammo>=2);
-  const speed=(16+k*20)*(big?.7:1)*(me.buff.fast>0?1.35:1);
-  throwBall(me,me.yaw,me.pitch+.04,speed,big);stats.throws++;
+  const a=aimThrow(me);
+  throwBall(me,a.yaw,a.pitch,(16+k*20)*(big?.7:1)*(me.buff.fast>0?1.35:1),big);stats.throws++;
   me.cd=.35;me.charge=0;vm.swing=1;if(me.model)me.model.swing=1;if(me.ammo===0)form();
 }
 function form(){const me=G_.me;if(me?.alive&&me.ammo<MAXAMMO)me.isForming=true}
@@ -969,6 +967,41 @@ function buildHands(glove){
   vm.ball=mesh(G.sph,0xffffff,0,.17,-.1,.12,undefined,undefined,vm.r,false);
 }
 const dots=Array.from({length:22},()=>{const d=mesh(G.low,mat(0xffffff,{emissive:0x7f94b0,transparent:true,opacity:.8}),0,0,0,.05,undefined,undefined,scene,false);d.visible=false;return d});
+const marker=new THREE.Group(),markM=new THREE.MeshBasicMaterial({color:0xffffff,transparent:true,depthTest:false,fog:false}),markE=new THREE.MeshBasicMaterial({color:0x17325a,transparent:true,opacity:.55,depthTest:false,fog:false});
+for(const[r,w,m,o]of[[.34,.085,markE,10],[.34,.045,markM,11],[.07,.05,markE,10],[.07,.025,markM,11]]){const t=new THREE.Mesh(new THREE.TorusGeometry(r,w,8,28),m);t.renderOrder=o;marker.add(t)}
+marker.visible=false;scene.add(marker);
+/* Wurfdaten des Spielers: Abwurf aus der rechten Hand, leicht zur Bildmitte eingedreht */
+function aimThrow(me){
+  const k=input.fire?clamp(me.charge,0,1):0,big=me.buff.giant>0||(me.charge>=2&&me.ammo>=2&&input.fire);
+  return{big,speed:(16+k*20)*(big?.7:1)*(me.buff.fast>0?1.35:1),yaw:me.yaw+Math.atan2(.22,14),pitch:me.pitch+.04};
+}
+/* Flugbahn mit derselben Physik wie updBalls vorausberechnen */
+function predict(me){
+  const{big,speed,yaw,pitch}=aimThrow(me),r=big?.45:.13,h=1/120;
+  const p=new V(me.pos.x+Math.cos(me.yaw)*.22-Math.sin(yaw)*.5,me.pos.y+1.55,me.pos.z-Math.sin(me.yaw)*.22-Math.cos(yaw)*.5);
+  const v=new V(-Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),-Math.cos(yaw)*Math.cos(pitch)).multiplyScalar(speed);
+  const path=[p.clone()],others=[...G_.ents.values()].filter(e=>e!==me&&e.alive&&!(G_.mode==='team'&&e.team===me.team));
+  for(let i=1;i<420;i++){
+    v.y-=GRAV*(big?1.1:1)*h;p.addScaledVector(v,h);if(i%3===0)path.push(p.clone());
+    if(others.some(e=>HITS.some(([y,hr])=>(p.x-e.pos.x)**2+(p.y-e.pos.y-y)**2+(p.z-e.pos.z)**2<(hr+r)**2)))return{path,end:p,enemy:true};
+    if(onIsland(p.x,p.z)&&p.y<groundH(p.x,p.z))return{path,end:p,ground:true};
+    if(solids.some(s=>inSolid(s,p.x,p.y,p.z,r*.6)))return{path,end:p};
+    if(p.y<-12)break;
+  }
+  return{path};
+}
+function updAim(me){
+  const show=me.alive&&!G_.over;
+  if(!show){marker.visible=false;dots.forEach(d=>d.visible=false);return}
+  const{path,end,enemy,ground}=predict(me),strong=input.fire||input.aim;
+  const len=path.length-1;
+  dots.forEach((d,i)=>{const n=Math.round((i+1)/(dots.length+1)*len),q=path[n];d.visible=len>4&&camera.position.distanceTo(q)>.7;if(!d.visible)return;d.position.copy(q);d.scale.setScalar(Math.min(strong?.06:.045,camera.position.distanceTo(q)*(strong?.01:.007)))});
+  marker.visible=!!end;if(!end)return;
+  marker.position.copy(end);if(ground)marker.position.y+=.08;
+  if(ground)marker.rotation.set(-Math.PI/2,0,0);else marker.lookAt(camera.position);
+  marker.scale.setScalar(clamp(camera.position.distanceTo(end)/9,.8,2.6)*(enemy?1.25:1)*(strong?1:.85));
+  markM.color.set(enemy?0xff4a3d:0xffffff);
+}
 function animHands(me,dt){
   buildHands(cfg.glove);
   const spd=me.onGround?Math.hypot(me.vel.x,me.vel.z):0,w=Math.min(spd/8,1),t=time;
@@ -1063,7 +1096,7 @@ function page(name){
     for(const[n,v]of[['Matches',stats.matches],['Siege',stats.wins],['K.o.',stats.kills],['Selbst zerlegt',stats.deaths],['Würfe',stats.throws],['Treffer',stats.hits],['Trefferquote',stats.throws?Math.min(100,Math.round(stats.hits/stats.throws*100))+' %':'–']]){const r=t.insertRow();r.insertCell().textContent=n;r.insertCell().textContent=v}
     p.append(head('Statistiken'),t,back());
   }else{
-    p.append(head('Anleitung'),el('p',{innerHTML:touchDev?'<b>Links:</b> Joystick (ganz ausschlagen = Sprint)<br><b>Rechts wischen:</b> umsehen · <b>kurz tippen:</b> werfen<br><b>Roter Knopf halten:</b> aufladen<br>Dazu Springen, Formen und Schneemauer':'<b>WASD</b> bewegen · <b>Shift</b> sprinten · <b>Leertaste</b> springen<br><b>Linke Maustaste</b> halten: aufladen, loslassen: werfen<br><b>Rechte Maustaste</b> zielen · <b>R</b> Bälle formen · <b>E</b> Schneemauer<br><b>Esc</b> Pause'}),
+    p.append(head('Anleitung'),el('p',{innerHTML:touchDev?'<b>Links:</b> Joystick (ganz ausschlagen = Sprint)<br><b>Rechts wischen:</b> umsehen · <b>kurz tippen:</b> werfen<br><b>Roter Knopf halten:</b> aufladen<br>Der Ring zeigt, wo der Ball landet (rot = Treffer)<br>Dazu Springen, Formen und Schneemauer':'<b>WASD</b> bewegen · <b>Shift</b> sprinten · <b>Leertaste</b> springen<br><b>Linke Maustaste</b> halten: aufladen, loslassen: werfen<br>Der Ring zeigt, wo der Ball landet (rot = Treffer)<br><b>Rechte Maustaste</b> zielen · <b>R</b> Bälle formen · <b>E</b> Schneemauer<br><b>Esc</b> Pause'}),
       el('p',{innerHTML:'<br>2 Sekunden halten ergibt einen <b>großen Schneeball</b> (kostet 2). Goldene Pakete enthalten Power-ups. Auf Eis rutschst du.'}),back());
   }
 }
@@ -1126,12 +1159,7 @@ function updView(dt){
   vm.g.visible=me.alive;if(me.alive)animHands(me,dt);
   // eigener Körper beim Runterschauen
   me.model.g.visible=me.alive;if(me.alive){me.model.g.position.set(me.pos.x+Math.sin(me.yaw)*.42,me.pos.y,me.pos.z+Math.cos(me.yaw)*.42)}
-  // Flugbahn
-  const show=me.alive&&(input.aim||input.fire&&me.charge>.15);
-  if(show){const big=me.buff.giant>0||(me.charge>=2&&me.ammo>=2),sp=(16+(input.fire?Math.min(me.charge,1):1)*20)*(big?.7:1)*(me.buff.fast>0?1.35:1),p=me.pitch+.04;
-    const x=me.pos.x+Math.cos(me.yaw)*.22-Math.sin(me.yaw)*.5,y=me.pos.y+1.55,z=me.pos.z-Math.sin(me.yaw)*.22-Math.cos(me.yaw)*.5;
-    dots.forEach((d,i)=>{const t=(i+2)*.05,py=y+Math.sin(p)*sp*t-.5*GRAV*t*t;d.position.set(x-Math.sin(me.yaw)*Math.cos(p)*sp*t,py,z-Math.cos(me.yaw)*Math.cos(p)*sp*t);d.visible=py>groundH(d.position.x,d.position.z)})}
-  else dots.forEach(d=>d.visible=false);
+  updAim(me);
 }
 function step(dt){
   const me=G_.me,auth_=G_.role!=='client';
