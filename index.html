@@ -666,7 +666,7 @@ function apply(ev){
 
 /* ================= 8. Bots ================= */
 const BOTNAMES=['Flocke','Frosty','Eiszapfen','Karotte','Pulver','Blizzard','Glöckchen','Zimtstern','Nordwind','Schneeule','Kufe','Matsch'];
-const DIFF=[{react:.9,err:.11,lead:.2,dodge:.15,fire:[1.4,2.4],spd:4.2},{react:.55,err:.055,lead:.7,dodge:.45,fire:[.9,1.7],spd:5},{react:.28,err:.025,lead:1,dodge:.8,fire:[.55,1.1],spd:5.8}];
+const DIFF=[{react:.9,err:.11,lead:.2,dodge:.06,delay:.4,fire:[1.4,2.4],spd:4.2},{react:.55,err:.055,lead:.7,dodge:.18,delay:.3,fire:[.9,1.7],spd:5},{react:.28,err:.025,lead:1,dodge:.38,delay:.22,fire:[.55,1.1],spd:5.8}];
 function botBrain(){return{t:null,think:0,seen:0,fire:rnd(1,2),goal:new V(),mode:'roam',strafe:1,stuck:0,last:new V(),alert:null,dodge:0,dd:new V()}}
 function enemies(e){return[...G_.ents.values()].filter(o=>o!==e&&o.alive&&(G_.mode!=='team'||o.team!==e.team))}
 function findCover(e,from){
@@ -696,18 +696,18 @@ function updBot(e,dt){
       if(e.hp<75&&e.wallCd<=0&&ai.visible&&d>8&&Math.random()<.12){e.yaw=Math.atan2(e.pos.x-t.pos.x,e.pos.z-t.pos.z);buildWall(e)}}
     else if(e.pos.distanceTo(ai.goal)<3){const s=pick(SPAWNS);ai.goal.set(s[0],0,s[1])}
     // Ausweichen
-    for(const b of G_.balls){if(b.owner===e.id)continue;const rx=e.pos.x-b.m.position.x,rz=e.pos.z-b.m.position.z,vv=b.v.x**2+b.v.z**2,tc=(rx*b.v.x+rz*b.v.z)/(vv||1);
-      if(tc>0&&tc<.7&&Math.hypot(rx-b.v.x*tc,rz-b.v.z*tc)<1.2&&Math.random()<D.dodge){const s=Math.sign(rx*b.v.z-rz*b.v.x)||1,l=Math.sqrt(vv);ai.dd.set(b.v.z/l*s,0,-b.v.x/l*s);ai.dodge=.35;break}}
+    for(const b of G_.balls){if(b.owner===e.id||6-b.t<D.delay||(b.tried??=new Set()).has(e.id))continue;const rx=e.pos.x-b.m.position.x,rz=e.pos.z-b.m.position.z,vv=b.v.x**2+b.v.z**2,tc=(rx*b.v.x+rz*b.v.z)/(vv||1);
+      if(tc>0&&tc<.7&&Math.hypot(rx-b.v.x*tc,rz-b.v.z*tc)<1.2){b.tried.add(e.id);if(Math.abs(angDiff(Math.atan2(rx,rz),e.yaw))>1.4||Math.random()>=D.dodge)continue;const s=Math.sign(rx*b.v.z-rz*b.v.x)||1,l=Math.sqrt(vv);ai.dd.set(b.v.z/l*s,0,-b.v.x/l*s);ai.dodge=.22;break}}
     if(ai.last.distanceTo(e.pos)<.4)ai.stuck++;else ai.stuck=0;ai.last.copy(e.pos);
   }
   let dx=ai.goal.x-e.pos.x,dz=ai.goal.z-e.pos.z,l=Math.hypot(dx,dz);
   let wx=l>.8?dx/l:0,wz=l>.8?dz/l:0;
-  if(ai.dodge>0){ai.dodge-=dt;wx=ai.dd.x;wz=ai.dd.z}
+  if(ai.dodge>0){ai.dodge-=dt;wx=ai.dd.x*.75;wz=ai.dd.z*.75}
   if(ai.stuck>2){const a=ai.strafe*1.4,c=Math.cos(a),s=Math.sin(a);[wx,wz]=[wx*c-wz*s,wx*s+wz*c];if(ai.stuck>6){ai.stuck=0;const sp=pick(SPAWNS);ai.goal.set(sp[0],0,sp[1])}}
   // Abgrund meiden
   if(Math.hypot(e.pos.x+wx*2,e.pos.z+wz*2)>ISLAND-2.5){const r=Math.hypot(e.pos.x,e.pos.z)||1;wx=-e.pos.x/r;wz=-e.pos.z/r}
   const sp=D.spd*(e.buff.speed>0?1.45:1);
-  moveEnt(e,wx*sp,wz*sp,ai.stuck>0||(ai.dodge>0&&Math.random()<.03),dt);
+  moveEnt(e,wx*sp,wz*sp,ai.stuck>0,dt);
   const t=ai.t;
   let want=wx||wz?Math.atan2(-wx,-wz):e.yaw,wp=0;
   if(t&&t.alive&&ai.visible){
