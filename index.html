@@ -817,7 +817,7 @@ async function quickMatch(){
     for(let i=1;i<=4;i++){
       const id=PREFIX+cfg.mode+'-'+i;
       try{return becomeClient(await tryJoin(id))}catch(e){
-        if(e.message==='peer-unavailable'){try{const p=await openPeer(id);hostWith(p,cfg.mode);feed('Du leitest das Match – Mitspieler können beitreten');return}catch(x){if(x.type!=='unavailable-id')throw x}}
+        if(e.message==='peer-unavailable'){try{const p=await openPeer(id);hostWith(p,cfg.mode);feed('Du leitest das Match – Mitspieler können beitreten');return}catch(x){if(x.type!=='unavailable-id')throw x;await new Promise(r=>setTimeout(r,400+Math.random()*600));try{return becomeClient(await tryJoin(id))}catch(y){if(!['full','timeout','peer-unavailable'].includes(y.message))throw y}}}
         else if(!['full','timeout'].includes(e.message))throw e;
       }
     }
