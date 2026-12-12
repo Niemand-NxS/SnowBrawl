@@ -797,7 +797,7 @@ function onConnection(c){
       ent=newEnt({id:c.peer,name:String(m.name||'Gast').slice(0,16),hat:m.hat|0,scarf:m.scarf|0,glove:m.glove|0,team,...keep});
       ent.pos.fromArray(spawnPoint(ent));ent.target.copy(ent.pos);
       const data=pack(ent);
-      emit({t:'join',e:data});net.conns.set(c.peer,c);
+      emit({t:'join',e:data});ent=G_.ents.get(ent.id)||ent;net.conns.set(c.peer,c);
       c.send({t:'welcome',you:ent.id,mode:G_.mode,time:G_.time,score:G_.score,ents:[...G_.ents.values()].map(pack),
         walls:[...G_.walls.values()].map(({id,owner,x,y,z,yaw})=>({id,owner,x,y,z,yaw})),pickups:pickups.map(p=>p.on)});
       return;
