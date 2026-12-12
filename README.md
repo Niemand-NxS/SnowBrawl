@@ -14,3 +14,4 @@ Datei über GitHub Pages (Settings → Pages → Branch `main`) oder lokal im Br
 - Multiplayer: WebRTC (PeerJS), ein Spieler ist Host und rechnet Treffer, Bots und Regeln. Verlässt er das Match, endet es.
 - HUB-Konto (Firebase `hub-infos`): Statistiken und Bestenlisten, wenn man auf `niemand-nxs.github.io` angemeldet ist.
 - Logo ist als Bild in `index.html` eingebettet
+- Titelsong `titelsong.mp3` läuft im Menü als nahtlose Schleife und leiser im Match (Regler „Musik“ in den Einstellungen und in der Pause)
