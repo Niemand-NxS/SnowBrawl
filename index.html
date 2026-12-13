@@ -568,9 +568,10 @@ function updBalls(dt){
       b.v.y-=GRAV*(b.big?1.1:1)*h;p.addScaledVector(b.v,h);
       const own=G_.ents.get(b.owner);
       for(const e of G_.ents.values()){
-        if(!e.alive||e.id===b.owner||(G_.mode==='team'&&own&&e.team===own.team))continue;
+        if(!e.alive||e.id===b.owner)continue;
+        const friend=G_.mode==='team'&&own&&e.team===own.team;
         const hi=HITS.findIndex(([y,hr])=>(p.x-e.pos.x)**2+(p.y-e.pos.y-y)**2+(p.z-e.pos.z)**2<(hr+r+.12)**2);
-        if(hi>=0){dead=true;if(G_.role!=='client')damage(e,b.owner,(b.big?60:14+clamp((b.v.length()-14)/22,0,1)*16)*(hi===2?1.5:1),b.v);break}
+        if(hi>=0){dead=true;if(G_.role!=='client'&&!friend)damage(e,b.owner,(b.big?60:14+clamp((b.v.length()-14)/22,0,1)*16)*(hi===2?1.5:1),b.v);break}
       }
       if(!dead){
         if(onIsland(p.x,p.z)&&p.y<groundH(p.x,p.z))dead=true;
@@ -771,11 +772,12 @@ function tryJoin(id){
     p.on('error',e=>fail(e.type));
     const c=p.connect(id,{reliable:true});
     c.on('open',()=>c.send(hello()));
-    c.once('data',m=>{if(m.t!=='welcome')return fail(m.t);clearTimeout(to);res({p,c,m})});
+    c.once('data',m=>{if(m.t!=='welcome'&&m.t!=='lobbywelcome')return fail(m.t);clearTimeout(to);res({p,c,m})});
   });
 }
 function becomeClient({p,c,m}){
-  net.peer=p;net.host=c;resetMatch('client',m.mode);G_.time=m.time;G_.score=m.score;
+  if(m.t==='lobbywelcome')return enterLobbyClient({p,c,m});
+  G_.lobby=null;net.peer=p;net.host=c;resetMatch('client',m.mode);G_.time=m.time;G_.score=m.score;
   for(const d of m.ents){const e=newEnt(d);e.pos.fromArray(d.p);e.target.copy(e.pos);G_.ents.set(e.id,e);if(d.id===m.you)G_.me=e}
   for(const e of G_.ents.values())addModel(e);
   for(const w of m.walls)apply({t:'wall',...w});
@@ -793,41 +795,81 @@ function onHostData(m){
   for(const[id,s]of m.sh){const e=G_.ents.get(id);if(e&&e!==G_.me)e.buff.shield=s}
 }
 const pack=e=>({id:e.id,name:e.name,bot:e.bot,team:e.team,hat:e.hat,scarf:e.scarf,glove:e.glove,hp:e.hp,alive:e.alive,kills:e.kills,deaths:e.deaths,lives:e.lives,p:e.pos.toArray()});
+/* ---- Warteraum: Host wartet, bis er das Match startet; Mitspieler sammeln sich hier ---- */
+const lobbyPlayers=()=>[myName(),...G_.lobby.list.map(q=>q.name)];
+function lobbyBroadcast(){
+  const L=G_.lobby;if(!L?.host)return;
+  const m={t:'lobby',mode:L.mode,code:L.code,players:lobbyPlayers()};
+  for(const q of L.list)if(q.c.open)q.c.send(m);
+  if(curPage==='lobby')page('lobby');
+}
+function hostLobby(p,code){
+  net.peer=p;p.on('connection',onConnection);p.on('disconnected',()=>{if(net.peer===p&&!p.destroyed)p.reconnect()});
+  G_.lobby={host:true,mode:cfg.mode,code:code||'',list:[]};page('lobby');
+}
+function enterLobbyClient({p,c,m}){
+  net.peer=p;net.host=c;G_.lobby={host:false,mode:m.mode,code:m.code,players:m.players,p,c};
+  c.on('data',lobbyData);c.on('close',()=>{if(G_.lobby&&!G_.lobby.host)toMenu('Der Host hat den Raum verlassen.')});
+  page('lobby');
+}
+function lobbyData(m){
+  const L=G_.lobby;if(!L||L.host)return;
+  if(m.t==='lobby'){Object.assign(L,{mode:m.mode,code:m.code,players:m.players});if(curPage==='lobby')page('lobby')}
+  else if(m.t==='welcome'){G_.lobby=null;becomeClient({p:L.p,c:L.c,m})}
+  else if(m.t==='full')toMenu('Der Raum ist voll.');
+}
+function leaveLobby(){G_.lobby=null;net.close();page('play')}
+function startLobbyMatch(){
+  const L=G_.lobby;if(!L?.host)return;G_.lobby=null;
+  startHostOrSolo('host',L.mode);G_.code=L.code;
+  for(const q of L.list)if(q.c.open)q.c.ent=admit(q.c,q.m);
+}
+// Spieler in ein laufendes Match aufnehmen (ersetzt einen Bot)
+function admit(c,m){
+  const humans=[...G_.ents.values()].filter(e=>!e.bot).length;
+  if(humans>=MAXP||G_.over){c.send({t:'full'});return null}
+  const bot=[...G_.ents.values()].find(e=>e.bot);let team=bot?.team??(G_.mode==='team'?smallTeam():0);
+  const keep=bot?{lives:Math.max(1,bot.lives)}:{};
+  if(bot)emit({t:'leave',id:bot.id});
+  let ent=newEnt({id:c.peer,name:String(m.name||'Gast').slice(0,16),hat:m.hat|0,scarf:m.scarf|0,glove:m.glove|0,team,...keep});
+  ent.pos.fromArray(spawnPoint(ent));ent.target.copy(ent.pos);
+  emit({t:'join',e:pack(ent)});ent=G_.ents.get(ent.id)||ent;net.conns.set(c.peer,c);
+  c.send({t:'welcome',you:ent.id,mode:G_.mode,time:G_.time,score:G_.score,ents:[...G_.ents.values()].map(pack),
+    walls:[...G_.walls.values()].map(({id,owner,x,y,z,yaw})=>({id,owner,x,y,z,yaw})),pickups:pickups.map(p=>p.on)});
+  return ent;
+}
 function onConnection(c){
-  let ent=null;
   c.on('data',m=>{
-    if(G_.role!=='host')return;
-    if(m.t==='hello'&&!ent){
-      const humans=[...G_.ents.values()].filter(e=>!e.bot).length;
-      if(humans>=MAXP||G_.over){c.send({t:'full'});return}
-      // Einen Bot ersetzen, sonst neuen Platz
-      const bot=[...G_.ents.values()].find(e=>e.bot);let team=bot?.team??(G_.mode==='team'?smallTeam():0);
-      const keep=bot?{lives:Math.max(1,bot.lives)}:{};
-      if(bot)emit({t:'leave',id:bot.id});
-      ent=newEnt({id:c.peer,name:String(m.name||'Gast').slice(0,16),hat:m.hat|0,scarf:m.scarf|0,glove:m.glove|0,team,...keep});
-      ent.pos.fromArray(spawnPoint(ent));ent.target.copy(ent.pos);
-      const data=pack(ent);
-      emit({t:'join',e:data});ent=G_.ents.get(ent.id)||ent;net.conns.set(c.peer,c);
-      c.send({t:'welcome',you:ent.id,mode:G_.mode,time:G_.time,score:G_.score,ents:[...G_.ents.values()].map(pack),
-        walls:[...G_.walls.values()].map(({id,owner,x,y,z,yaw})=>({id,owner,x,y,z,yaw})),pickups:pickups.map(p=>p.on)});
+    const L=G_.lobby;
+    if(L?.host){
+      if(m.t==='hello'&&!c.pend){
+        if(L.list.length+1>=MAXP){c.send({t:'full'});return}
+        c.pend={c,m,name:String(m.name||'Gast').slice(0,16)};L.list.push(c.pend);
+        c.send({t:'lobbywelcome',mode:L.mode,code:L.code,players:lobbyPlayers()});lobbyBroadcast();
+      }
       return;
     }
-    if(!ent)return;
+    if(G_.role!=='host')return;
+    if(m.t==='hello'&&!c.ent){c.ent=admit(c,m);return}
+    const ent=c.ent;if(!ent)return;
     if(m.t==='state'&&ent.alive&&Array.isArray(m.p)&&m.p.every(Number.isFinite)){ent.target.fromArray(m.p);ent.tyaw=+m.yaw||0;ent.pitch=+m.pitch||0;ent.act=m.act|0}
     else if(m.t==='ball'&&ent.alive&&m.o?.every(Number.isFinite)&&m.v?.every(Number.isFinite)&&Math.hypot(...m.v)<45){
       const ev={t:'ball',owner:ent.id,o:m.o,v:m.v,big:!!m.big};spawnBall(ent.id,ev.o,ev.v,ev.big);net.broadcast(ev,c)}
     else if(m.t==='build'){ent.yaw=+m.yaw||0;buildWall(ent)}
   });
-  c.on('close',()=>{net.conns.delete(c.peer);if(ent&&G_.role==='host'&&G_.ents.has(ent.id)){const team=ent.team;emit({t:'leave',id:ent.id});if(!G_.over&&G_.ents.size<=cfg.bots)addBot(team)}});
+  c.on('close',()=>{
+    const L=G_.lobby;if(L?.host&&c.pend){L.list=L.list.filter(q=>q!==c.pend);lobbyBroadcast();return}
+    net.conns.delete(c.peer);const ent=c.ent;
+    if(ent&&G_.role==='host'&&G_.ents.has(ent.id)){const team=ent.team;emit({t:'leave',id:ent.id});if(!G_.over&&G_.ents.size<=cfg.bots)addBot(team)}
+  });
 }
-function hostWith(p,mode){net.peer=p;p.on('connection',onConnection);p.on('disconnected',()=>{if(net.peer===p&&!p.destroyed)p.reconnect()});startHostOrSolo('host',mode)}
 async function quickMatch(){
   note('Suche Mitspieler …');
   try{
     for(let i=1;i<=4;i++){
       const id=PREFIX+cfg.mode+'-'+i;
       try{return becomeClient(await tryJoin(id))}catch(e){
-        if(e.message==='peer-unavailable'){try{const p=await openPeer(id);hostWith(p,cfg.mode);feed('Du leitest das Match – Mitspieler können beitreten');return}catch(x){if(x.type!=='unavailable-id')throw x;await new Promise(r=>setTimeout(r,400+Math.random()*600));try{return becomeClient(await tryJoin(id))}catch(y){if(!['full','timeout','peer-unavailable'].includes(y.message))throw y}}}
+        if(e.message==='peer-unavailable'){try{const p=await openPeer(id);hostLobby(p,'');return}catch(x){if(x.type!=='unavailable-id')throw x;await new Promise(r=>setTimeout(r,400+Math.random()*600));try{return becomeClient(await tryJoin(id))}catch(y){if(!['full','timeout','peer-unavailable'].includes(y.message))throw y}}}
         else if(!['full','timeout'].includes(e.message))throw e;
       }
     }
@@ -836,7 +878,7 @@ async function quickMatch(){
 }
 async function createRoom(){
   note('Erstelle Raum …');const code=Math.random().toString(36).slice(2,7).toUpperCase();
-  try{hostWith(await openPeer(PREFIX+'r-'+code),cfg.mode);G_.code=code;feed('Raumcode: '+code);msg('Raumcode: '+code,6)}catch(e){note('Raum konnte nicht erstellt werden: '+e.message)}
+  try{hostLobby(await openPeer(PREFIX+'r-'+code),code)}catch(e){note('Raum konnte nicht erstellt werden: '+e.message)}
 }
 async function joinRoom(code){
   if(!code)return note('Bitte Raumcode eingeben.');note('Verbinde …');
@@ -899,7 +941,7 @@ function endMatch(ev){
 }
 function toMenu(text){
   setMusicLevel(1,1.2);
-  G_.running=false;net.close();resetMatch('solo',cfg.mode);
+  G_.running=false;G_.lobby=null;net.close();resetMatch('solo',cfg.mode);
   paused=false;marker.visible=false;for(const id of['hud','end','touch','pauseBox'])$(id).classList.add('hidden');$('menu').classList.remove('hidden');
   document.exitPointerLock?.();page('main');note(text||'');
 }
@@ -991,10 +1033,10 @@ function predict(me){
   const{big,speed,yaw,pitch}=aimThrow(me),r=big?.45:.13,h=1/120;
   const p=new V(me.pos.x+Math.cos(me.yaw)*.22-Math.sin(yaw)*.5,me.pos.y+1.55,me.pos.z-Math.sin(me.yaw)*.22-Math.cos(yaw)*.5);
   const v=new V(-Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),-Math.cos(yaw)*Math.cos(pitch)).multiplyScalar(speed);
-  const path=[p.clone()],others=[...G_.ents.values()].filter(e=>e!==me&&e.alive&&!(G_.mode==='team'&&e.team===me.team));
+  const path=[p.clone()],others=[...G_.ents.values()].filter(e=>e!==me&&e.alive);
   for(let i=1;i<420;i++){
     v.y-=GRAV*(big?1.1:1)*h;p.addScaledVector(v,h);if(i%3===0)path.push(p.clone());
-    if(others.some(e=>HITS.some(([y,hr])=>(p.x-e.pos.x)**2+(p.y-e.pos.y-y)**2+(p.z-e.pos.z)**2<(hr+r+.12)**2)))return{path,end:p,enemy:true};
+    if(others.some(e=>HITS.some(([y,hr])=>(p.x-e.pos.x)**2+(p.y-e.pos.y-y)**2+(p.z-e.pos.z)**2<(hr+r+.12)**2)))return{path,end:p,enemy:!(G_.mode==='team'&&others.find(e=>(p.x-e.pos.x)**2+(p.z-e.pos.z)**2<1.2&&Math.abs(p.y-e.pos.y-1)<1.6)?.team===me.team)};
     if(onIsland(p.x,p.z)&&p.y<groundH(p.x,p.z))return{path,end:p,ground:true};
     if(solids.some(s=>inSolid(s,p.x,p.y,p.z,r*.6)))return{path,end:p};
     if(p.y<-12)break;
@@ -1103,6 +1145,19 @@ function page(name){
     slider(p,'Sichtfeld','fov',65,100,1);slider(p,'Bots zum Auffüllen (1–7)','bots',1,7,1);
     p.append(el('label',{textContent:'Bot-Stärke'}),row(...['Leicht','Mittel','Schwer'].map((n,i)=>btn(n,()=>{cfg.diff=i;saveCfg();page('set')},cfg.diff===i?'sel':''))),
       el('label',{textContent:'Grafik (gilt nach Neuladen)'}),row(...['Sparsam','Schön'].map((n,i)=>btn(n,()=>{cfg.quality=i;saveCfg();page('set')},cfg.quality===i?'sel':''))),back());
+  }else if(name==='lobby'){
+    const L=G_.lobby;if(!L){page('main');return}
+    const names=L.host?lobbyPlayers():L.players;
+    p.append(head('Warteraum'),el('p',{className:'disp',style:'text-align:center;font-size:32px;letter-spacing:5px;margin-top:4px',textContent:L.code||'Schnellsuche'}));
+    if(L.code)p.append(row(btn('Code kopieren',()=>navigator.clipboard?.writeText(L.code).then(()=>note('Code kopiert'),()=>note('Code: '+L.code)))));
+    const t=el('table');const h=t.insertRow();h.append(el('th',{textContent:'Spieler '+names.length+' / '+MAXP}),el('th',{textContent:''}));
+    names.forEach((n,i)=>{const r=t.insertRow();if(L.host?i===0:false)r.className='me';r.insertCell().textContent=n;r.insertCell().textContent=i===0?'Host':''});
+    p.append(t,el('label',{textContent:'Spielmodus'}));
+    if(L.host)for(const[k,m]of Object.entries(MODES)){const b=btn('',()=>{L.mode=k;lobbyBroadcast()},'mode'+(L.mode===k?' sel':''));b.append(el('b',{textContent:m.n}),el('span',{textContent:m.d}));p.append(b)}
+    else p.append(el('p',{textContent:MODES[L.mode]?.n+' – '+MODES[L.mode]?.d}));
+    if(L.host)p.append(btn('Match starten',startLobbyMatch,'big'),el('p',{className:'muted',style:'margin-top:8px;text-align:center',textContent:'Freie Plätze füllen Bots auf, und es können auch nach dem Start noch Mitspieler beitreten.'}));
+    else p.append(el('p',{className:'muted',style:'margin-top:14px;text-align:center',textContent:'Warte, bis der Host das Match startet …'}));
+    p.append(btn('Raum verlassen',leaveLobby,'back'));
   }else if(name==='stats'){
     const t=el('table');
     for(const[n,v]of[['Matches',stats.matches],['Siege',stats.wins],['K.o.',stats.kills],['Selbst zerlegt',stats.deaths],['Würfe',stats.throws],['Treffer',stats.hits],['Trefferquote',stats.throws?Math.min(100,Math.round(stats.hits/stats.throws*100))+' %':'–']]){const r=t.insertRow();r.insertCell().textContent=n;r.insertCell().textContent=v}
