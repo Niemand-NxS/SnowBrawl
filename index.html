@@ -80,16 +80,13 @@ tr.me{font-weight:700;background:#fdf0cf}
 #knob{position:absolute;left:37px;top:37px;width:50px;height:50px;border-radius:50%;background:#fff;box-shadow:0 4px 0 var(--line)}
 .tb{position:absolute;border-radius:50%;width:66px;height:66px;background:rgba(255,255,255,.82);padding:0;touch-action:none;display:grid;place-items:center}
 .tb svg{width:32px;height:32px;pointer-events:none}
-#bFire{width:96px;height:96px;right:max(22px,env(safe-area-inset-right));bottom:76px;background:linear-gradient(#e4473f,var(--red));color:#fff;box-shadow:inset 0 0 0 3px var(--gold),0 5px 0 var(--redD)}
-#bFire svg{width:46px;height:46px}
-#bJump{right:136px;bottom:30px}#bLoad{right:max(20px,env(safe-area-inset-right));bottom:188px}#bWall{right:134px;bottom:118px}
-@media (max-width:620px){#bottom{left:12px;transform:none;width:150px;bottom:max(10px,env(safe-area-inset-bottom))}#ammo i{width:18px;height:18px}#bJump{right:130px}#top{top:auto;bottom:auto;left:auto;right:64px;transform:none;top:max(10px,env(safe-area-inset-top));flex-direction:column;align-items:flex-end}#feed{top:130px}#buffs{top:140px}}
+#bJump{right:max(20px,env(safe-area-inset-right));bottom:30px}#bLoad{right:max(20px,env(safe-area-inset-right));bottom:194px}#bWall{right:max(20px,env(safe-area-inset-right));bottom:112px}
+@media (max-width:620px){#bottom{left:12px;transform:none;width:150px;bottom:max(10px,env(safe-area-inset-bottom))}#ammo i{width:18px;height:18px}#top{top:auto;bottom:auto;left:auto;right:64px;transform:none;top:max(10px,env(safe-area-inset-top));flex-direction:column;align-items:flex-end}#feed{top:130px}#buffs{top:140px}}
 </style>
 </head>
 <body>
 <div id="touch" class="hidden">
   <div id="stick" class="hidden"><div id="knob"></div></div>
-  <button class="tb" id="bFire" aria-label="Werfen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="15" cy="9" r="6" fill="currentColor"/><path d="M3 14h6M4 18h8M8 22h4"/></svg></button>
   <button class="tb" id="bJump" aria-label="Springen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l7-7 7 7M5 19l7-7 7 7"/></svg></button>
   <button class="tb" id="bLoad" aria-label="Schneeball formen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><path d="M12 2a10 10 0 0 1 10 10M12 22A10 10 0 0 1 2 12M22 12l-3-2M2 12l3 2"/></svg></button>
   <button class="tb" id="bWall" aria-label="Schneemauer"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 20h18M3 14h18M3 8h18M8 14v6M16 14v6M12 8v6M7 8V4M17 8V4"/></svg></button>
@@ -572,7 +569,7 @@ function updBalls(dt){
       const own=G_.ents.get(b.owner);
       for(const e of G_.ents.values()){
         if(!e.alive||e.id===b.owner||(G_.mode==='team'&&own&&e.team===own.team))continue;
-        const hi=HITS.findIndex(([y,hr])=>(p.x-e.pos.x)**2+(p.y-e.pos.y-y)**2+(p.z-e.pos.z)**2<(hr+r)**2);
+        const hi=HITS.findIndex(([y,hr])=>(p.x-e.pos.x)**2+(p.y-e.pos.y-y)**2+(p.z-e.pos.z)**2<(hr+r+.12)**2);
         if(hi>=0){dead=true;if(G_.role!=='client')damage(e,b.owner,(b.big?60:14+clamp((b.v.length()-14)/22,0,1)*16)*(hi===2?1.5:1),b.v);break}
       }
       if(!dead){
@@ -679,7 +676,7 @@ function apply(ev){
 
 /* ================= 8. Bots ================= */
 const BOTNAMES=['Flocke','Frosty','Eiszapfen','Karotte','Pulver','Blizzard','Glöckchen','Zimtstern','Nordwind','Schneeule','Kufe','Matsch'];
-const DIFF=[{react:.9,err:.11,lead:.2,dodge:.06,delay:.4,fire:[1.4,2.4],spd:4.2},{react:.55,err:.055,lead:.7,dodge:.18,delay:.3,fire:[.9,1.7],spd:5},{react:.28,err:.025,lead:1,dodge:.38,delay:.22,fire:[.55,1.1],spd:5.8}];
+const DIFF=[{react:.9,err:.2,lead:.05,dodge:.06,delay:.4,fire:[1.4,2.4],spd:4.2},{react:.6,err:.13,lead:.35,dodge:.18,delay:.3,fire:[.9,1.7],spd:5},{react:.4,err:.08,lead:.6,dodge:.38,delay:.22,fire:[.55,1.1],spd:5.8}];
 function botBrain(){return{t:null,think:0,seen:0,fire:rnd(1,2),goal:new V(),mode:'roam',strafe:1,stuck:0,last:new V(),alert:null,dodge:0,dd:new V()}}
 function enemies(e){return[...G_.ents.values()].filter(o=>o!==e&&o.alive&&(G_.mode!=='team'||o.team!==e.team))}
 function findCover(e,from){
@@ -731,7 +728,7 @@ function updBot(e,dt){
     const v2=speed*speed,disc=v2*v2-GRAV*(GRAV*d*d+2*ay*v2);wp=disc>0?Math.atan((v2-Math.sqrt(disc))/(GRAV*d)):.6;
     if((ai.fire-=dt)<=0&&ai.seen>D.react&&e.ammo>0&&dist<38&&Math.abs(angDiff(want,e.yaw))<.25){
       ai.fire=rnd(...D.fire);
-      throwBall(e,want+rnd(-1,1)*D.err,wp+rnd(-1,1)*D.err*.6,speed,e.buff.giant>0);
+      const sp2=D.err*(.7+dist/22);throwBall(e,want+rnd(-1,1)*sp2+(ai.bias=(ai.bias??0)*.7+rnd(-.5,.5)*D.err*.6),wp+rnd(-1,1)*sp2*.7,speed,e.buff.giant>0);
     }
   }else ai.seen=0;
   e.yaw+=clamp(angDiff(want,e.yaw),-9*dt,9*dt);e.pitch=wp;
@@ -945,9 +942,9 @@ function look(dx,dy,k){const me=G_.me;if(!me||G_.over)return;k*=cfg.sens*(input.
   t.addEventListener('pointerdown',e=>{
     e.preventDefault();audio();const b=e.target.closest('.tb');
     try{e.target.setPointerCapture(e.pointerId)}catch{}
-    if(b){if(b.id==='bFire'){startCharge();looks.set(e.pointerId,{x:e.clientX,y:e.clientY,fire:true})}else if(b.id==='bJump')input.jump=true;else if(b.id==='bLoad')form();else wallRequest();return}
-    if(e.clientX<innerWidth*.45&&stickId===null){stickId=e.pointerId;sx=e.clientX;sy=e.clientY;const s=$('stick');s.style.left=sx+'px';s.style.top=sy+'px';s.classList.remove('hidden');$('knob').style.transform=''}
-    else looks.set(e.pointerId,{x:e.clientX,y:e.clientY,t:performance.now(),d:0});
+    if(b){if(b.id==='bJump')input.jump=true;else if(b.id==='bLoad')form();else wallRequest();return}
+    if(e.clientX<innerWidth*.5&&stickId===null){stickId=e.pointerId;sx=e.clientX;sy=e.clientY;const s=$('stick');s.style.left=sx+'px';s.style.top=sy+'px';s.classList.remove('hidden');$('knob').style.transform=''}
+    else{const f=!input.fire;if(f)startCharge();looks.set(e.pointerId,{x:e.clientX,y:e.clientY,fire:f&&input.fire})}
   });
   t.addEventListener('pointermove',e=>{
     if(e.pointerId===stickId){let dx=e.clientX-sx,dy=e.clientY-sy;const l=Math.hypot(dx,dy),m=55;if(l>m){dx*=m/l;dy*=m/l}input.mx=dx/m;input.my=dy/m;$('knob').style.transform=`translate(${dx}px,${dy}px)`}
@@ -955,7 +952,7 @@ function look(dx,dy,k){const me=G_.me;if(!me||G_.over)return;k*=cfg.sens*(input.
   });
   const up=e=>{
     if(e.pointerId===stickId){stickId=null;input.mx=input.my=0;$('stick').classList.add('hidden')}
-    const p=looks.get(e.pointerId);if(p){looks.delete(e.pointerId);if(p.fire)release();else if(performance.now()-p.t<200&&p.d<10){startCharge();release()}}
+    const p=looks.get(e.pointerId);if(p){looks.delete(e.pointerId);if(p.fire)release()}
     if(e.target.id==='bJump')input.jump=false;
   };
   t.addEventListener('pointerup',up);t.addEventListener('pointercancel',up);
@@ -966,7 +963,7 @@ function release(){
   if(!me.alive||G_.over)return;
   const k=clamp(me.charge/1,0,1),big=me.buff.giant>0||(me.charge>=2&&me.ammo>=2);
   const a=aimThrow(me);
-  throwBall(me,a.yaw,a.pitch,(16+k*20)*(big?.7:1)*(me.buff.fast>0?1.35:1),big);stats.throws++;
+  throwBall(me,a.yaw,a.pitch,(26+k*24)*(big?.7:1)*(me.buff.fast>0?1.35:1),big);stats.throws++;
   me.cd=.35;me.charge=0;vm.swing=1;if(me.model)me.model.swing=1;if(me.ammo===0)form();
 }
 function form(){const me=G_.me;if(me?.alive&&me.ammo<MAXAMMO)me.isForming=true}
@@ -987,7 +984,7 @@ marker.visible=false;scene.add(marker);
 /* Wurfdaten des Spielers: Abwurf aus der rechten Hand, leicht zur Bildmitte eingedreht */
 function aimThrow(me){
   const k=input.fire?clamp(me.charge,0,1):0,big=me.buff.giant>0||(me.charge>=2&&me.ammo>=2&&input.fire);
-  return{big,speed:(16+k*20)*(big?.7:1)*(me.buff.fast>0?1.35:1),yaw:me.yaw+Math.atan2(.22,14),pitch:me.pitch+.04};
+  return{big,speed:(26+k*24)*(big?.7:1)*(me.buff.fast>0?1.35:1),yaw:me.yaw+Math.atan2(.22,14),pitch:me.pitch+.04};
 }
 /* Flugbahn mit derselben Physik wie updBalls vorausberechnen */
 function predict(me){
@@ -997,7 +994,7 @@ function predict(me){
   const path=[p.clone()],others=[...G_.ents.values()].filter(e=>e!==me&&e.alive&&!(G_.mode==='team'&&e.team===me.team));
   for(let i=1;i<420;i++){
     v.y-=GRAV*(big?1.1:1)*h;p.addScaledVector(v,h);if(i%3===0)path.push(p.clone());
-    if(others.some(e=>HITS.some(([y,hr])=>(p.x-e.pos.x)**2+(p.y-e.pos.y-y)**2+(p.z-e.pos.z)**2<(hr+r)**2)))return{path,end:p,enemy:true};
+    if(others.some(e=>HITS.some(([y,hr])=>(p.x-e.pos.x)**2+(p.y-e.pos.y-y)**2+(p.z-e.pos.z)**2<(hr+r+.12)**2)))return{path,end:p,enemy:true};
     if(onIsland(p.x,p.z)&&p.y<groundH(p.x,p.z))return{path,end:p,ground:true};
     if(solids.some(s=>inSolid(s,p.x,p.y,p.z,r*.6)))return{path,end:p};
     if(p.y<-12)break;
@@ -1111,7 +1108,7 @@ function page(name){
     for(const[n,v]of[['Matches',stats.matches],['Siege',stats.wins],['K.o.',stats.kills],['Selbst zerlegt',stats.deaths],['Würfe',stats.throws],['Treffer',stats.hits],['Trefferquote',stats.throws?Math.min(100,Math.round(stats.hits/stats.throws*100))+' %':'–']]){const r=t.insertRow();r.insertCell().textContent=n;r.insertCell().textContent=v}
     p.append(head('Statistiken'),t,back());
   }else{
-    p.append(head('Anleitung'),el('p',{innerHTML:touchDev?'<b>Links:</b> Joystick (ganz ausschlagen = Sprint)<br><b>Rechts wischen:</b> umsehen · <b>kurz tippen:</b> werfen<br><b>Roter Knopf halten:</b> aufladen<br>Der Ring zeigt, wo der Ball landet (rot = Treffer)<br>Dazu Springen, Formen und Schneemauer':'<b>WASD</b> bewegen · <b>Shift</b> sprinten · <b>Leertaste</b> springen<br><b>Linke Maustaste</b> halten: aufladen, loslassen: werfen<br>Der Ring zeigt, wo der Ball landet (rot = Treffer)<br><b>Rechte Maustaste</b> zielen · <b>R</b> Bälle formen · <b>E</b> Schneemauer<br><b>Esc</b> Pause'}),
+    p.append(head('Anleitung'),el('p',{innerHTML:touchDev?'<b>Links:</b> Joystick (ganz ausschlagen = Sprint)<br><b>Rechte Bildschirmhälfte:</b> wischen = umsehen, <b>halten = aufladen, loslassen = werfen</b><br>Der Ring zeigt, wo der Ball landet (rot = Treffer)<br>Dazu Springen, Formen und Schneemauer':'<b>WASD</b> bewegen · <b>Shift</b> sprinten · <b>Leertaste</b> springen<br><b>Linke Maustaste</b> halten: aufladen, loslassen: werfen<br>Der Ring zeigt, wo der Ball landet (rot = Treffer)<br><b>Rechte Maustaste</b> zielen · <b>R</b> Bälle formen · <b>E</b> Schneemauer<br><b>Esc</b> Pause'}),
       el('p',{innerHTML:'<br>2 Sekunden halten ergibt einen <b>großen Schneeball</b> (kostet 2). Goldene Pakete enthalten Power-ups. Auf Eis rutschst du.'}),back());
   }
 }
