@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="de">
 <head>
+<script src="https://niemand-nxs.github.io/HUB/nxs-net.js"></script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>SnowBrawl</title>
@@ -758,11 +759,23 @@ const net={peer:null,conns:new Map(),host:null,
   send(m){if(this.host?.open)this.host.send(m)},
   close(){const p=this.peer;this.peer=null;this.host=null;this.conns.clear();p?.destroy()}
 };
-const openPeer=id=>new Promise((res,rej)=>{
+const openPeerVia=(id,opt)=>new Promise((res,rej)=>{
   if(!window.Peer)return rej(new Error('Netzwerk-Bibliothek nicht geladen'));
-  const p=id?new Peer(id):new Peer();const to=setTimeout(()=>{p.destroy();rej(new Error('Server antwortet nicht'))},8000);
+  const p=new Peer(id||undefined,opt||undefined);const to=setTimeout(()=>{p.destroy();rej(new Error('Server antwortet nicht'))},8000);
   p.on('open',()=>{clearTimeout(to);res(p)});let up=false;p.on('open',()=>up=true);p.on('error',e=>{if(up)return;clearTimeout(to);p.destroy();rej(e)});
 });
+/* Erst über den Cloudflare-Relay, nebenbei wird die direkte Verbindung getestet; klappt ein Weg nicht, der andere (nxs-net.js) */
+const openPeer=async id=>{
+  const N=window.NXS_NET,rel=N&&N.peer();
+  if(!rel)return openPeerVia(id);
+  if(N.d('peer')===null)N.test('peer');
+  const relFirst=N.d('peer')!==true;let last;
+  for(const o of relFirst?[rel,null]:[null,rel]){
+    try{const p=await openPeerVia(id,o);if(!o)N.set('peer',true);return p}
+    catch(e){last=e;if(e&&e.type==='unavailable-id')throw e;if(!o)N.set('peer',false)}
+  }
+  throw last;
+};
 const hello=()=>({t:'hello',name:myName(),hat:cfg.hat,scarf:cfg.scarf,glove:cfg.glove});
 function tryJoin(id){
   return new Promise(async(res,rej)=>{
