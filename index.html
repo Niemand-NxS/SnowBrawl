@@ -765,7 +765,7 @@ const openPeerVia=(id,opt)=>new Promise((res,rej)=>{
   p.on('open',()=>{clearTimeout(to);res(p)});let up=false;p.on('open',()=>up=true);p.on('error',e=>{if(up)return;clearTimeout(to);p.destroy();rej(e)});
 });
 /* Erst über den Cloudflare-Relay, nebenbei wird die direkte Verbindung getestet; klappt ein Weg nicht, der andere (nxs-net.js) */
-const openPeer=async id=>{
+const openPeer0=async id=>{
   const N=window.NXS_NET,rel=N&&N.peer();
   if(!rel)return openPeerVia(id);
   if(N.d('peer')===null)N.test('peer');
@@ -776,6 +776,8 @@ const openPeer=async id=>{
   }
   throw last;
 };
+/* WebRTC und MQTT gleichzeitig: im Schulnetz, wo WebRTC geblockt ist, laufen die Spielerdaten über den MQTT-Server (nxs-net.js) */
+const openPeer=id=>window.NXS_NET&&NXS_NET.openPeer?NXS_NET.openPeer(id):openPeer0(id);
 const hello=()=>({t:'hello',name:myName(),hat:cfg.hat,scarf:cfg.scarf,glove:cfg.glove});
 function tryJoin(id){
   return new Promise(async(res,rej)=>{
