@@ -604,6 +604,7 @@ function buildWall(e){
 /* ---- Autoritative Regeln (Solo/Host) ---- */
 function damage(v,by,amount,dir){
   if(!v.alive||G_.over)return;
+  if(cheatOn('god')&&v===G_.me)return;
   if(v.buff.shield>0)amount*=.25;
   v.hp-=Math.round(amount);v.hurtT=5;v.lastBy=by;
   const k=dir?{x:dir.x*.12,z:dir.z*.12}:{x:0,z:0};
@@ -1293,6 +1294,22 @@ page('main');cloudLoad();
 renderer.setAnimationLoop(frame);
 // Host läuft in verdeckten Tabs weiter
 setInterval(()=>{if(document.hidden&&G_.running&&G_.role==='host'){const now=performance.now();let d=Math.min((now-last)/1000,1);last=now;while(d>0){step(Math.min(d,.05));d-=.05}}},100);
+
+/* ---- Admin-Cheats (nur mit HUB-Skript + Admin; online mit anderen Menschen gesperrt) ---- */
+function cheatOk(){return G_.role!=='client'&&!G_.lobby&&![...G_.ents.values()].some(e=>!e.bot&&e!==G_.me)}
+const cheats={god:false,ammo:false};
+function cheatOn(k){return cheats[k]&&cheatOk()}
+try{
+  if(window.NXS_NET&&NXS_NET.addCheat){
+    const me=()=>G_.me,ok=()=>cheatOk(),grp='Dieses Spiel';
+    setInterval(()=>{try{const m=G_.me;if(m&&m.alive&&cheatOn('ammo')){m.ammo=MAXAMMO;m.isForming=false}}catch(e){}},50);
+    NXS_NET.addCheat({name:'Unverwundbar',group:grp,type:'toggle',when:ok,run:v=>{cheats.god=!!v}});
+    NXS_NET.addCheat({name:'Unendlich Schneebälle',group:grp,type:'toggle',when:ok,run:v=>{cheats.ammo=!!v}});
+    NXS_NET.addCheat({name:'Heilen + Schneebälle füllen',group:grp,type:'button',when:()=>ok()&&me()&&me().alive,run:()=>{const m=me();m.hp=100;m.ammo=MAXAMMO}});
+    NXS_NET.addCheat({name:'Alle Power-ups (12 s)',group:grp,type:'button',when:()=>ok()&&me()&&me().alive,run:()=>{for(const k of Object.keys(POW))me().buff[k]=12;msg('Admin: alle Power-ups',1.5)}});
+    NXS_NET.addCheat({name:'Runde beenden',group:grp,type:'button',when:()=>ok()&&G_.running&&!G_.over,run:()=>{G_.time=0}});
+  }
+}catch(e){console.warn(e)}
 window.__snowbrawl={music,step,G_,startHostOrSolo,becomeClient,cfg}; // für Tests
 </script>
 <script src="https://niemand-nxs.github.io/HUB/nxs-chat.js" defer></script>
